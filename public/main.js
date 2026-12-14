@@ -62,18 +62,20 @@
         const t = (now - start) / 1000;
         const a = STATES[previous];
         const b = STATES[current];
-        const raw = clamp((t - since) / MORPH);
-        const m = smooth(raw);
+        const m = smooth(clamp((t - since) / MORPH));
         const toLine = b.spread === 0 && b.full === 0 && a !== b;
         const sx = Math.max(W / 1280, 0.45);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
-        // Into the line the edges flatten first and the wave gathers in the middle.
-        const morphAt = (x) => {
-            if (!toLine) return m;
-            const e = Math.abs(x - W / 2) / (W / 2 + 20);
-            return smooth(clamp((raw - (1 - e) * 0.55) / 0.45));
-        };
+        // Landing in the line it overshoots and wobbles like a plucked string,
+        // then settles into the gentle roll.
+        const ts = t - since - MORPH * 0.7;
+        const settle = toLine && ts > 0 ? Math.exp(-0.7 * ts) * Math.min(1, ts * 5) : 0;
+        const pluck = (x) => settle
+            ? sa * (180 * Math.cos(ts * 5.2) * Math.sin((Math.PI * 2 * x) / W + 0.4)
+                + 50 * Math.sin(ts * 8.5 + 1) * Math.sin((Math.PI * 5 * x) / W + 0.6)) * settle
+            : 0;
+        const boost = 1 + 2.5 * settle * Math.cos(ts * 5);
 
         // Background blends; the ink flips quickly halfway so it never goes muddy.
         const flip = smooth(clamp((m - 0.4) / 0.2));
@@ -86,7 +88,7 @@
             const top = [];
             const bottom = [];
             for (let x = -step; x <= W + step; x += step) {
-                const mm = morphAt(x);
+                const mm = m;
                 const spread = lerp(a.spread, b.spread, mm);
                 const full = lerp(a.full, b.full, mm);
                 const A = lerp(a.A, b.A, mm) * sa;
@@ -97,7 +99,7 @@
                 const last = floor - 90 * sa - 20;
                 const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
                 const wave = (ph) => A * Math.sin(x * k - ph * sp) + A * 0.3 * Math.sin(x * k * 2.3 + ph * sp * 0.7 + 1.3);
-                const line = viiva(x, t, sx, sa) * (A / (34 * sa)) * (1 - full);
+                const line = viiva(x, t, sx, sa) * boost * (A / (34 * sa)) * (1 - full) + pluck(x);
                 const yt = yc + line + wave(t + i * 0.45 * spread) * full - th / 2;
                 const yb = yc + line + wave(t + (i * 0.45 + 0.35) * spread) * full + th / 2;
                 top.push(`${x} ${yt.toFixed(1)}`);
@@ -113,6 +115,7 @@
         const t = (performance.now() - start) / 1000;
         previous = current;
         current = (current + 1) % STATES.length;
+        sea.dataset.look = current;
         since = reduceMotion.matches ? t - MORPH : t;
         if (reduceMotion.matches) draw(performance.now());
     }
@@ -127,6 +130,7 @@
         if (reduceMotion.matches) draw(performance.now());
     });
 
+    sea.dataset.look = current;
     resize();
     requestAnimationFrame(draw);
 })();
