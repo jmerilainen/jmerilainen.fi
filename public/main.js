@@ -5,8 +5,6 @@
     const NS = 'http://www.w3.org/2000/svg';
     const BANDS = 6;
     const MORPH = 2.8; // seconds
-    const COLLAPSE = 1.4; // seconds to flatten before the line springs up
-    const SPLASH = 2.2; // seconds of the line's splash before another click is taken
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // The three looks. Positions and sizes are in a 1280 x 800 design space
@@ -91,12 +89,7 @@
         const t = (now - start) / 1000;
         const a = STATES[previous];
         const b = STATES[current];
-        const toLine = b.spread === 0 && b.full === 0 && a !== b;
-        // Into the line it happens in two steps: everything collapses flat,
-        // then the line throws one big wave and springs into its roll.
-        const m = smooth(clamp((t - since) / (toLine ? COLLAPSE : MORPH)));
-        const ts = t - since - COLLAPSE;
-        const spring = ts <= 0 ? 0 : 1 - Math.exp(-5 * ts) + 4 * Math.exp(-ts) * Math.sin(4.2 * ts);
+        const m = smooth(clamp((t - since) / MORPH));
         const sx = Math.max(W / 1280, 0.45);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
@@ -112,14 +105,13 @@
         for (let i = 0; i < BANDS; i++) {
             const top = [];
             const bottom = [];
-            // While collapsing, the old waves keep their own motion and just shrink.
-            const spread = toLine ? a.spread * (1 - m) : lerp(a.spread, b.spread, m);
-            const full = toLine ? a.full : lerp(a.full, b.full, m);
-            const A = (toLine ? a.A * (1 - m) : lerp(a.A, b.A, m)) * sa;
+            const spread = lerp(a.spread, b.spread, m);
+            const full = lerp(a.full, b.full, m);
+            const A = lerp(a.A, b.A, m) * sa;
             const th = lerp(a.th > 2 ? a.th * sa : a.th, b.th > 2 ? b.th * sa : b.th, m);
-            const k = (toLine ? a.k : lerp(a.k, b.k, m)) / sx;
-            const sp = toLine ? a.sp : lerp(a.sp, b.sp, m);
-            const lineAmp = toLine ? spring : (A / (34 * sa)) * (1 - full);
+            const k = lerp(a.k, b.k, m) / sx;
+            const sp = lerp(a.sp, b.sp, m);
+            const lineAmp = (A / (34 * sa)) * (1 - full);
             const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
             const qa = lerp(1, q.amp, spread);
@@ -141,10 +133,8 @@
 
     function next() {
         const t = (performance.now() - start) / 1000;
-        // Ignore clicks until the current morph (and the line's splash) has finished.
-        const intoLine = STATES[current].spread === 0 && STATES[current].full === 0;
-        const busy = intoLine ? COLLAPSE + SPLASH : MORPH;
-        if (!reduceMotion.matches && t - since < busy) return;
+        // Ignore clicks until the current morph has finished.
+        if (!reduceMotion.matches && t - since < MORPH) return;
         previous = current;
         current = (current + 1) % STATES.length;
         sea.dataset.look = current;
