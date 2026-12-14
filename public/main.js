@@ -6,6 +6,7 @@
     const BANDS = 6;
     const MORPH = 2.8; // seconds
     const COLLAPSE = 1.4; // seconds to flatten before the line springs up
+    const SPLASH = 2.2; // seconds of the line's splash before another click is taken
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // The three looks. Positions and sizes are in a 1280 x 800 design space
@@ -140,6 +141,10 @@
 
     function next() {
         const t = (performance.now() - start) / 1000;
+        // Ignore clicks until the current morph (and the line's splash) has finished.
+        const intoLine = STATES[current].spread === 0 && STATES[current].full === 0;
+        const busy = intoLine ? COLLAPSE + SPLASH : MORPH;
+        if (!reduceMotion.matches && t - since < busy) return;
         previous = current;
         current = (current + 1) % STATES.length;
         sea.dataset.look = current;
