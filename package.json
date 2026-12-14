@@ -5,5 +5,8 @@
     "scripts": {
         "dev": "npx serve public"
     },
-    "license": "MIT"
+    "license": "MIT",
+    "engines": {
+        "node": "26.x"
+    }
 }
