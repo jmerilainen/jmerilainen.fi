@@ -4,7 +4,8 @@
     const button = sea.querySelector('.change');
     const NS = 'http://www.w3.org/2000/svg';
     const BANDS = 6;
-    const MORPH = 3.2; // seconds
+    const MORPH = 2.8; // seconds
+    const COLLAPSE = 1.4; // seconds to flatten before the line springs up
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // The three looks. Positions and sizes are in a 1280 x 800 design space
@@ -23,7 +24,7 @@
             const v = Math.sin((i + 1) * 12.9898 + n * 78.233) * 43758.5453;
             return (v - Math.floor(v)) * 2 - 1;
         };
-        return { amp: 1 + 0.09 * r(1), speed: 1 + 0.05 * r(2), k: 1 + 0.04 * r(3), phase: 0.35 * r(4) };
+        return { amp: 1 + 0.04 * r(1), k: 1 + 0.012 * r(3), phase: 0.12 * r(4) };
     });
 
     const paths = Array.from({ length: BANDS }, () => {
@@ -89,49 +90,43 @@
         const t = (now - start) / 1000;
         const a = STATES[previous];
         const b = STATES[current];
-        const m = smooth(clamp((t - since) / MORPH));
         const toLine = b.spread === 0 && b.full === 0 && a !== b;
+        // Into the line it happens in two steps: everything collapses flat,
+        // then the line throws one big wave and springs into its roll.
+        const m = smooth(clamp((t - since) / (toLine ? COLLAPSE : MORPH)));
+        const ts = t - since - COLLAPSE;
+        const spring = ts <= 0 ? 0 : 1 - Math.exp(-5 * ts) + 4 * Math.exp(-ts) * Math.sin(4.2 * ts);
         const sx = Math.max(W / 1280, 0.45);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
-        // Landing in the line it overshoots and wobbles like a plucked string,
-        // then settles into the gentle roll.
-        const ts = t - since - MORPH * 0.35;
-        const settle = toLine && ts > 0 ? Math.exp(-0.75 * ts) * smooth(clamp(ts / 0.5)) : 0;
-        const pluck = (x) => settle
-            ? sa * (260 * Math.sin(ts * 4.2) * Math.sin((Math.PI * 2 * x) / W + 0.4)
-                + 45 * Math.sin(ts * 7.3 + 0.5) * Math.sin((Math.PI * 5 * x) / W + 0.6)) * settle
-            : 0;
-        const boost = settle ? 1 + 2.2 * settle * Math.sin(ts * 4.6) : 1;
-
-        // Background and ink blend over the whole morph.
+        // Background and ink blend through the middle of the morph.
         const flip = smooth(clamp((m - 0.3) / 0.4));
         sea.style.setProperty('--bg', mix(a.bg, b.bg, m));
         sea.style.setProperty('--fg', mix(a.fg, b.fg, flip));
         sea.style.setProperty('--ink', mix(a.fg, b.fg, flip));
 
+        const first = Math.max(40, H * 0.0875);
+        const last = floor - 90 * sa - 20;
         const step = Math.max(6, Math.round(W / 220));
         for (let i = 0; i < BANDS; i++) {
             const top = [];
             const bottom = [];
+            // While collapsing, the old waves keep their own motion and just shrink.
+            const spread = toLine ? a.spread * (1 - m) : lerp(a.spread, b.spread, m);
+            const full = toLine ? a.full : lerp(a.full, b.full, m);
+            const A = (toLine ? a.A * (1 - m) : lerp(a.A, b.A, m)) * sa;
+            const th = lerp(a.th > 2 ? a.th * sa : a.th, b.th > 2 ? b.th * sa : b.th, m);
+            const k = (toLine ? a.k : lerp(a.k, b.k, m)) / sx;
+            const sp = toLine ? a.sp : lerp(a.sp, b.sp, m);
+            const lineAmp = toLine ? spring : (A / (34 * sa)) * (1 - full);
+            const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
+            const q = quirks[i];
+            const qa = lerp(1, q.amp, spread);
+            const qk = k * lerp(1, q.k, spread);
+            const qp = q.phase * spread;
             for (let x = -step; x <= W + step; x += step) {
-                const mm = m;
-                const spread = lerp(a.spread, b.spread, mm);
-                const full = lerp(a.full, b.full, mm);
-                const A = lerp(a.A, b.A, mm) * sa;
-                const th = lerp(a.th, b.th, mm) * (a.th > 2 || b.th > 2 ? sa : 1);
-                const k = lerp(a.k, b.k, mm) / sx;
-                const sp = lerp(a.sp, b.sp, mm);
-                const first = Math.max(40, H * 0.0875);
-                const last = floor - 90 * sa - 20;
-                const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
-                const q = quirks[i];
-                const qa = lerp(1, q.amp, spread);
-                const qk = k * lerp(1, q.k, spread);
-                const qs = sp * lerp(1, q.speed, spread);
-                const qp = q.phase * spread;
-                const wave = (ph) => qa * A * (Math.sin(x * qk - ph * qs + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * qs * 0.7 + 1.3 - qp));
-                const line = viiva(x, t, sx, sa) * boost * (A / (34 * sa)) * (1 - full) + pluck(x);
+                const wave = (ph) => qa * A * (Math.sin(x * qk - ph * sp + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * sp * 0.7 + 1.3 - qp));
+                const line = lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0;
                 const yt = yc + line + wave(t + i * 0.45 * spread) * full - th / 2;
                 const yb = yc + line + wave(t + (i * 0.45 + 0.35) * spread) * full + th / 2;
                 top.push(`${x} ${yt.toFixed(1)}`);
@@ -148,7 +143,7 @@
         previous = current;
         current = (current + 1) % STATES.length;
         sea.dataset.look = current;
-        since = reduceMotion.matches ? t - MORPH : t;
+        since = reduceMotion.matches ? t - 100 : t;
         if (reduceMotion.matches) draw(performance.now());
     }
 
