@@ -27,8 +27,10 @@
     let previous = current;
     let since = -Infinity;
     let start = performance.now();
+    const card = sea.querySelector('.card');
     let W = 0;
     let H = 0;
+    let floor = 0; // top of the name and links: the waves stay above it
 
     const clamp = (v) => Math.max(0, Math.min(1, v));
     const smooth = (v) => v * v * (3 - 2 * v);
@@ -43,6 +45,7 @@
     function resize() {
         W = sea.clientWidth;
         H = sea.clientHeight;
+        floor = card.offsetTop;
         svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     }
 
@@ -90,7 +93,9 @@
                 const th = lerp(a.th, b.th, mm) * (a.th > 2 || b.th > 2 ? sa : 1);
                 const k = lerp(a.k, b.k, mm) / sx;
                 const sp = lerp(a.sp, b.sp, mm);
-                const yc = lerp(H / 2, (H * (70 + i * 100)) / 800, spread);
+                const first = Math.max(40, H * 0.0875);
+                const last = floor - 90 * sa - 20;
+                const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
                 const wave = (ph) => A * Math.sin(x * k - ph * sp) + A * 0.3 * Math.sin(x * k * 2.3 + ph * sp * 0.7 + 1.3);
                 const line = viiva(x, t, sx, sa) * (A / (34 * sa)) * (1 - full);
                 const yt = yc + line + wave(t + i * 0.45 * spread) * full - th / 2;
