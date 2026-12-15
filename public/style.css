@@ -1,0 +1,113 @@
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    height: 100%;
+}
+
+body {
+    background: #EEF2F7;
+    color: #13243F;
+    font-family: 'Hanken Grotesk', system-ui, sans-serif;
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+}
+
+#sea {
+    position: relative;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: hidden;
+    background: var(--bg, #EEF2F7);
+    color: var(--ink, #13243F);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.waves {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.waves path {
+    fill: var(--fg, #13243F);
+    stroke: var(--fg, #13243F);
+    stroke-width: 0;
+    stroke-linejoin: round;
+}
+
+.card {
+    position: absolute;
+    left: clamp(20px, 4.4vw, 56px);
+    right: clamp(20px, 4.4vw, 56px);
+    bottom: clamp(24px, 6vh, 48px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px 28px;
+    cursor: auto;
+}
+
+h1 {
+    margin: 0;
+    font-family: 'Archivo', system-ui, sans-serif;
+    font-size: clamp(20px, 0.55vw + 15px, 36px);
+    font-weight: 800;
+    font-stretch: 125%;
+    font-variation-settings: 'wdth' 125;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+}
+
+nav {
+    display: flex;
+    gap: 28px;
+    font-size: clamp(16px, 0.3vw + 12px, 24px);
+    font-weight: 500;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+    padding: 12px 0;
+    margin: -12px 0;
+}
+
+a:hover,
+a:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+a:focus-visible,
+.change:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 4px;
+}
+
+.change {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    padding: 10px 14px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.change:focus-visible {
+    opacity: 1;
+}
