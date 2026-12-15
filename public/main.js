@@ -52,6 +52,8 @@
     let since = -1000;
     let pending = false;
     let lastT = 0;
+    let simDebt = 0;
+    let lastColours = '';
     let start = performance.now();
     const card = sea.querySelector('.card');
     let W = 0;
@@ -181,52 +183,75 @@
             pushes.push({ at: simT, x, size });
             pending = false;
         }
-        const dt = Math.min(0.05, Math.max(0, t - lastT));
+        // Fixed steps for the water, so it runs at the same pace on 60 Hz,
+        // 120 Hz or a stuttering screen.
+        simDebt = Math.min(0.1, simDebt + Math.max(0, t - lastT));
         lastT = t;
-        for (let n = Math.round(dt / 0.004); n > 0; n--) stepWater(0.004);
+        while (simDebt >= 0.004) {
+            stepWater(0.004);
+            simDebt -= 0.004;
+        }
         const sx = Math.max(W / 1280, 0.6);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
         // Background and ink blend through the middle of the morph.
         const flip = smooth(clamp((m - 0.3) / 0.4));
-        sea.style.setProperty('--bg', mix(a.bg, b.bg, m));
-        sea.style.setProperty('--fg', mix(a.fg, b.fg, flip));
-        sea.style.setProperty('--ink', mix(a.fg, b.fg, flip));
+        // Only touch the styles while the colours actually change.
+        const colours = `${previous}${current}${m.toFixed(3)}${flip.toFixed(3)}`;
+        if (colours !== lastColours) {
+            lastColours = colours;
+            const fg = mix(a.fg, b.fg, flip);
+            sea.style.setProperty('--bg', mix(a.bg, b.bg, m));
+            sea.style.setProperty('--fg', fg);
+            sea.style.setProperty('--ink', fg);
+        }
 
         const first = Math.max(40, H * 0.0875);
         const last = floor - 90 * sa - 20;
         const step = Math.max(4, Math.round(W / 260));
+        // Into the line the stripes merge back together the way they split
+        // out of the fat wave, thinning as they go.
+        const spread = lerp(a.spread, b.spread, m);
+        const full = toLine ? a.full * (1 - smooth(clamp((m - 0.45) / 0.55))) : lerp(a.full, b.full, m);
+        const A = (toLine ? a.A : lerp(a.A, b.A, m)) * sa;
+        const th = lerp(a.th > 2 ? a.th * sa : a.th, b.th > 2 ? b.th * sa : b.th, m);
+        const k = (toLine ? a.k : lerp(a.k, b.k, m)) / sx;
+        const sp = toLine ? a.sp : lerp(a.sp, b.sp, m);
+        const lineAmp = toLine ? smooth(clamp((m - 0.5) / 0.5)) : (A / (34 * sa)) * (1 - full);
+        // The fat wave is drawn like a brush stroke: its thickness is measured
+        // across the curve, not straight up and down, so slopes stay fat.
+        const brush = full * (1 - spread);
+        // The line and the water are the same for every band: work them out once.
+        const xs = [];
+        const base = [];
+        for (let x = -2 * step - th; x <= W + 2 * step + th; x += step) {
+            xs.push(x);
+            base.push((lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa);
+        }
+        // With no spread all six bands sit on top of each other: draw just one.
+        const bands = spread < 0.002 ? 1 : BANDS;
         for (let i = 0; i < BANDS; i++) {
+            if (i >= bands) {
+                if (paths[i].getAttribute('d')) paths[i].setAttribute('d', '');
+                continue;
+            }
             const top = [];
             const bottom = [];
-            // Into the line the stripes merge back together the way they split
-            // out of the fat wave, thinning as they go, before the line splashes.
-            const spread = lerp(a.spread, b.spread, m);
-            const full = toLine ? a.full * (1 - smooth(clamp((m - 0.45) / 0.55))) : lerp(a.full, b.full, m);
-            const A = (toLine ? a.A : lerp(a.A, b.A, m)) * sa;
-            const th = lerp(a.th > 2 ? a.th * sa : a.th, b.th > 2 ? b.th * sa : b.th, m);
-            const k = (toLine ? a.k : lerp(a.k, b.k, m)) / sx;
-            const sp = toLine ? a.sp : lerp(a.sp, b.sp, m);
-            const lineAmp = toLine ? smooth(clamp((m - 0.5) / 0.5)) : (A / (34 * sa)) * (1 - full);
             const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
             const qa = lerp(1, q.amp, spread);
             const qk = k * lerp(1, q.k, spread);
             const qp = q.phase * spread;
-            // The fat wave is drawn like a brush stroke: its thickness is measured
-            // across the curve, not straight up and down, so slopes stay fat.
-            const brush = full * (1 - spread);
-            const xs = [];
             const ups = [];
             const downs = [];
-            for (let x = -2 * step - th; x <= W + 2 * step + th; x += step) {
+            for (let j = 0; j < xs.length; j++) {
+                const x = xs[j];
                 // The cobalt wave's crests each get a slightly different height.
                 const vary = (ph) => 1 + brush * 0.1 * Math.sin((x * qk - ph * sp) / 2.6 + 0.5);
                 const wave = (ph) => vary(ph) * qa * A * (Math.sin(x * qk - ph * sp + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * sp * 0.7 + 1.3 - qp));
-                const line = (lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa;
-                xs.push(x);
-                ups.push(yc + line + wave(t + i * 0.45 * spread) * full);
-                downs.push(yc + line + wave(t + (i * 0.45 + 0.48) * spread) * full);
+                const line = base[j];
+                ups.push(yc + line + (full ? wave(t + i * 0.45 * spread) * full : 0));
+                downs.push(yc + line + (full ? wave(t + (i * 0.45 + 0.48) * spread) * full : 0));
             }
             // The brush part is drawn as a real SVG stroke with round joins, so
             // tight curves on small screens stay round instead of forming spikes.
@@ -235,7 +260,8 @@
                 top.push(`${xs[j]} ${(ups[j] - flat).toFixed(1)}`);
                 bottom.push(`${xs[j]} ${(downs[j] + flat).toFixed(1)}`);
             }
-            paths[i].style.strokeWidth = (brush * th).toFixed(1);
+            const stroke = (brush * th).toFixed(1);
+            if (paths[i].style.strokeWidth !== `${stroke}px`) paths[i].style.strokeWidth = `${stroke}px`;
             paths[i].setAttribute('d', `M${top.join('L')}L${bottom.reverse().join('L')}Z`);
         }
 
