@@ -39,6 +39,9 @@ body {
 
 .waves path {
     fill: var(--fg, #13243F);
+    stroke: var(--fg, #13243F);
+    stroke-width: 0;
+    stroke-linejoin: round;
 }
 
 .card {

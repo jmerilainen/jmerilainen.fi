@@ -4,7 +4,22 @@
     const button = sea.querySelector('.change');
     const NS = 'http://www.w3.org/2000/svg';
     const BANDS = 6;
-    const MORPH = 2.8; // seconds
+    // Timing and water. A change morphs one look into the next. At the
+    // moment of release the water gets a push: a real (simulated) wave starts
+    // in the middle, runs out to both sides, bounces back and slowly calms.
+    const P = {
+        morph: 2.8, // seconds from one look to the next
+        collapse: 2.4, // seconds for the stripes to merge into the line
+        release: 0.6, // how far into the change the push happens (0-1)
+        speed: 0.45, // how fast the push travels (screen widths per second)
+        settle: 8, // seconds for the water to calm down again
+        ripple: 0.4, // 0 = one clean swell, 1 = trailing ripples like water
+        width: 0.1, // how wide the push is (share of the screen)
+        lineSplash: 70, // height of the splash into the line (px at 1280 wide)
+        stripeSplash: 30, // into the stripes
+        fatSplash: 40, // into the cobalt wave
+    };
+    window.waveTuning = P;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // The three looks. Positions and sizes are in a 1280 x 800 design space
@@ -14,7 +29,7 @@
     const STATES = [
         { ...LIGHT, spread: 0, th: 1.5, full: 0, A: 34, k: 0.008, sp: 1 }, // Viiva: one line
         { ...COBALT, spread: 0, th: 110, full: 1, A: 110, k: 0.006, sp: 0.9 }, // one fat wave
-        { ...LIGHT, spread: 1, th: 52, full: 1, A: 26, k: 0.008, sp: 1 }, // stripes
+        { ...LIGHT, spread: 1, th: 58, full: 1, A: 26, k: 0.008, sp: 1 }, // stripes
     ];
 
     // Tiny differences per stripe so they never look perfectly aligned.
@@ -35,6 +50,8 @@
     let current = Math.floor(Math.random() * STATES.length);
     let previous = current;
     let since = -1000;
+    let pending = false;
+    let lastT = 0;
     let start = performance.now();
     const card = sea.querySelector('.card');
     let W = 0;
@@ -76,21 +93,98 @@
         svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     }
 
-    // The line: a ~ that rolls in place in the middle of the page.
+    // Wave lengths for the line: a narrow band around the ~, speeds from
+    // the deep-water rule (speed grows with the square root of length).
+    const SEA = [0.3, 2.1, 4.4, 1.2, 5.5, 3.3, 0.8].map((p, i, all) => {
+        const k = 0.75 + (0.5 * i) / (all.length - 1);
+        return { k, w: 1.1 * Math.sqrt(k), p, a: Math.exp(-(((i - 3) / 1.0) ** 2)) };
+    });
+    const seaSum = SEA.reduce((n, c) => n + c.a, 0);
+    SEA.forEach((c) => { c.a *= 1.4 / seaSum; });
+
+    // The line: a ~ in the middle of the page that moves like real sea.
     function viiva(x, t, sx, sa) {
-        const cx = W / 2 + 18 * sx * Math.sin(t * 0.31);
-        const u = (x - cx) / (270 * sx);
-        const env = Math.exp(-u * u * 4);
-        return -34 * sa * (0.85 + 0.15 * Math.sin(0.7 * t)) * Math.sin(2 * Math.PI * u - 1.1 * t) * env
+        // Deep-water behaviour: a handful of wave lengths travel
+        // together, each at its own speed (longer waves are faster). Where
+        // they line up, a group of bigger crests forms; crests grow at the
+        // back of a group, roll through it and fade at the front, and the
+        // groups themselves come and go slowly. Crests are a little peaked.
+        const u = (x - W / 2) / (270 * sx);
+        const env = Math.exp(-u * u * 3);
+        let v = 0;
+        for (const c of SEA) v += c.a * Math.sin(2 * Math.PI * c.k * u - c.w * (t + 60) + c.p);
+        v += 0.15 * (v * v - 0.3);
+        return -34 * sa * env * v
             + sa * (1.3 * Math.sin(x / (170 * sx) - 0.9 * t) + 0.7 * Math.sin(x / (77 * sx) + 0.6 * t));
     }
+
+    // The water: a string of points across (and a bit beyond) the screen,
+    // moved by the wave equation with a little stiffness, which makes the
+    // shorter ripples run ahead like on real water, and slow damping.
+    const N = 280;
+    const U0 = -0.2;
+    const DU = 1.4 / N;
+    const sim = new Float32Array(N + 1);
+    const vel = new Float32Array(N + 1);
+    let pushes = []; // { at, x, size }
+    let simT = 0;
+
+    function stepWater(dt) {
+        const c2 = (P.speed / DU) ** 2;
+        const k4 = (P.ripple * 3e-6) / DU ** 4;
+        const damp = 6 / P.settle;
+        for (let j = 2; j < N - 1; j++) {
+            const lap = sim[j - 1] - 2 * sim[j] + sim[j + 1];
+            const bi = sim[j - 2] - 4 * sim[j - 1] + 6 * sim[j] - 4 * sim[j + 1] + sim[j + 2];
+            vel[j] += dt * (c2 * lap - k4 * bi - damp * vel[j]);
+        }
+        let force = 0;
+        for (const p of pushes) {
+            // Each push is a soft shove lasting about half a second.
+            const r = (simT - p.at) / 0.5;
+            if (r < 0 || r > 1) continue;
+            const f = Math.sin(Math.PI * r) * p.size;
+            for (let j = 1; j < N; j++) {
+                const d = (U0 + j * DU - p.x) / P.width;
+                vel[j] += dt * f * Math.exp(-d * d);
+            }
+            force++;
+        }
+        pushes = pushes.filter((p) => simT - p.at < 1);
+        for (let j = 1; j < N; j++) sim[j] += dt * vel[j];
+        simT += dt;
+        return force;
+    }
+
+    // Push strength that gives roughly the asked height in pixels.
+    const pushFor = (px) => px * 4.5 * P.speed / P.width;
+
+    const water = (x) => {
+        const f = (x / W - U0) / DU;
+        const j = Math.max(0, Math.min(N - 1, Math.floor(f)));
+        return sim[j] + (sim[j + 1] - sim[j]) * (f - j);
+    };
 
     function draw(now) {
         const t = (now - start) / 1000;
         const a = STATES[previous];
         const b = STATES[current];
-        const m = smooth(clamp((t - since) / MORPH));
-        const sx = Math.max(W / 1280, 0.45);
+        // Into the line the stripes merge into one thin wave, then the line splashes.
+        const toLine = b.spread === 0 && b.full === 0 && a !== b;
+        const dur = toLine ? P.collapse : P.morph;
+        const s = t - since;
+        const m = smooth(clamp(s / dur));
+        // Queue the push for this change once its release moment comes.
+        if (pending && s >= P.release * dur) {
+            const size = pushFor(b.full ? (b.spread ? P.stripeSplash : P.fatSplash) : P.lineSplash);
+            const x = 0.5 + (Math.random() - 0.5) * 0.16;
+            pushes.push({ at: simT, x, size });
+            pending = false;
+        }
+        const dt = Math.min(0.05, Math.max(0, t - lastT));
+        lastT = t;
+        for (let n = Math.round(dt / 0.004); n > 0; n--) stepWater(0.004);
+        const sx = Math.max(W / 1280, 0.6);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
         // Background and ink blend through the middle of the morph.
@@ -101,30 +195,47 @@
 
         const first = Math.max(40, H * 0.0875);
         const last = floor - 90 * sa - 20;
-        const step = Math.max(6, Math.round(W / 220));
+        const step = Math.max(4, Math.round(W / 260));
         for (let i = 0; i < BANDS; i++) {
             const top = [];
             const bottom = [];
+            // Into the line the stripes merge back together the way they split
+            // out of the fat wave, thinning as they go, before the line splashes.
             const spread = lerp(a.spread, b.spread, m);
-            const full = lerp(a.full, b.full, m);
-            const A = lerp(a.A, b.A, m) * sa;
+            const full = toLine ? a.full * (1 - smooth(clamp((m - 0.45) / 0.55))) : lerp(a.full, b.full, m);
+            const A = (toLine ? a.A : lerp(a.A, b.A, m)) * sa;
             const th = lerp(a.th > 2 ? a.th * sa : a.th, b.th > 2 ? b.th * sa : b.th, m);
-            const k = lerp(a.k, b.k, m) / sx;
-            const sp = lerp(a.sp, b.sp, m);
-            const lineAmp = (A / (34 * sa)) * (1 - full);
+            const k = (toLine ? a.k : lerp(a.k, b.k, m)) / sx;
+            const sp = toLine ? a.sp : lerp(a.sp, b.sp, m);
+            const lineAmp = toLine ? smooth(clamp((m - 0.5) / 0.5)) : (A / (34 * sa)) * (1 - full);
             const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
             const qa = lerp(1, q.amp, spread);
             const qk = k * lerp(1, q.k, spread);
             const qp = q.phase * spread;
-            for (let x = -step; x <= W + step; x += step) {
-                const wave = (ph) => qa * A * (Math.sin(x * qk - ph * sp + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * sp * 0.7 + 1.3 - qp));
-                const line = lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0;
-                const yt = yc + line + wave(t + i * 0.45 * spread) * full - th / 2;
-                const yb = yc + line + wave(t + (i * 0.45 + 0.35) * spread) * full + th / 2;
-                top.push(`${x} ${yt.toFixed(1)}`);
-                bottom.push(`${x} ${yb.toFixed(1)}`);
+            // The fat wave is drawn like a brush stroke: its thickness is measured
+            // across the curve, not straight up and down, so slopes stay fat.
+            const brush = full * (1 - spread);
+            const xs = [];
+            const ups = [];
+            const downs = [];
+            for (let x = -2 * step - th; x <= W + 2 * step + th; x += step) {
+                // The cobalt wave's crests each get a slightly different height.
+                const vary = (ph) => 1 + brush * 0.1 * Math.sin((x * qk - ph * sp) / 2.6 + 0.5);
+                const wave = (ph) => vary(ph) * qa * A * (Math.sin(x * qk - ph * sp + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * sp * 0.7 + 1.3 - qp));
+                const line = (lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa;
+                xs.push(x);
+                ups.push(yc + line + wave(t + i * 0.45 * spread) * full);
+                downs.push(yc + line + wave(t + (i * 0.45 + 0.48) * spread) * full);
             }
+            // The brush part is drawn as a real SVG stroke with round joins, so
+            // tight curves on small screens stay round instead of forming spikes.
+            const flat = (1 - brush) * th / 2;
+            for (let j = 0; j < xs.length; j++) {
+                top.push(`${xs[j]} ${(ups[j] - flat).toFixed(1)}`);
+                bottom.push(`${xs[j]} ${(downs[j] + flat).toFixed(1)}`);
+            }
+            paths[i].style.strokeWidth = (brush * th).toFixed(1);
             paths[i].setAttribute('d', `M${top.join('L')}L${bottom.reverse().join('L')}Z`);
         }
 
@@ -133,8 +244,11 @@
 
     function next() {
         const t = (performance.now() - start) / 1000;
-        // Ignore clicks until the current morph has finished.
-        if (!reduceMotion.matches && t - since < MORPH) return;
+        // Ignore clicks until the current change has finished.
+        const intoLine = STATES[current].spread === 0 && STATES[current].full === 0;
+        const s = t - since;
+        if (!reduceMotion.matches && s < (intoLine && previous !== current ? P.collapse : P.morph)) return;
+        pending = !reduceMotion.matches;
         previous = current;
         current = (current + 1) % STATES.length;
         sea.dataset.look = current;
