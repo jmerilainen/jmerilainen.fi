@@ -90,7 +90,8 @@
         H = sea.clientHeight;
         floor = card.offsetTop;
         // Past 2x the extra pixels are barely visible but cost every frame.
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        // When the phone is struggling (Low Power Mode, heat) drop to 1x.
+        dpr = Math.min(window.devicePixelRatio || 1, lowRes ? 1 : 2);
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
         if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
@@ -374,12 +375,32 @@
     // Ask for the next frame before drawing this one, so a hiccup in one
     // frame can never stop the animation.
     let running = false;
+    // Watch the frame rate: if frames keep arriving slower than ~36 fps,
+    // draw fewer pixels; go back to sharp once it runs fast again.
+    let lowRes = false;
+    const recent = new Float32Array(60);
+    let recentN = 0;
+    let lastFrame = 0;
+    function pace(now) {
+        const gap = now - lastFrame;
+        lastFrame = now;
+        if (gap <= 0 || gap > 250) return; // first frame or back from the background
+        recent[recentN++ % 60] = gap;
+        if (recentN % 60) return;
+        const sorted = Array.from(recent).sort((x, y) => x - y);
+        const usual = sorted[30];
+        if (!lowRes && usual > 28) lowRes = true;
+        else if (lowRes && usual < 20) lowRes = false;
+        else return;
+        resize();
+    }
     function frame(now) {
         if (reduceMotion.matches) {
             running = false;
         } else {
             requestAnimationFrame(frame);
         }
+        pace(now);
         const before = stats ? performance.now() : 0;
         draw(now);
         if (stats) stats(now, performance.now() - before);
@@ -407,7 +428,7 @@
             const usual = d[d.length >> 1];
             const late = d.filter((g) => g > usual * 1.5).length;
             const w = work.map((x) => x[1]).sort((x, y) => x - y);
-            box.textContent = `${gl ? 'WebGL' : '2D'}  ${Math.round(1000 / usual)} fps\nlate frames ${late} / ${d.length}\nworst gap ${d[d.length - 1].toFixed(0)} ms\nour work ${w[w.length >> 1].toFixed(1)} ms, max ${w[w.length - 1].toFixed(1)}`;
+            box.textContent = `${gl ? 'WebGL' : '2D'} ${dpr}x  ${Math.round(1000 / usual)} fps\nlate frames ${late} / ${d.length}\nworst gap ${d[d.length - 1].toFixed(0)} ms\nour work ${w[w.length >> 1].toFixed(1)} ms, max ${w[w.length - 1].toFixed(1)}`;
         };
     })();
     function run() {
