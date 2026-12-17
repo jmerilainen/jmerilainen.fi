@@ -380,8 +380,9 @@
         } else {
             requestAnimationFrame(frame);
         }
+        const before = stats ? performance.now() : 0;
         draw(now);
-        if (stats) stats(now);
+        if (stats) stats(now, performance.now() - before);
     }
 
     // ?stats shows frame timing over the last 5 seconds: how many frames
@@ -391,10 +392,13 @@
         box.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9;padding:6px 8px;font:12px/1.4 ui-monospace,monospace;background:rgba(0,0,0,.7);color:#fff;border-radius:4px;pointer-events:none;white-space:pre';
         document.body.appendChild(box);
         const gaps = [];
+        const work = [];
         let prev = 0;
         let shown = 0;
-        return (now) => {
+        return (now, ms) => {
             if (prev) gaps.push([now, now - prev]);
+            work.push([now, ms]);
+            while (work.length && now - work[0][0] > 5000) work.shift();
             prev = now;
             while (gaps.length && now - gaps[0][0] > 5000) gaps.shift();
             if (now - shown < 500 || gaps.length < 10) return;
@@ -402,7 +406,8 @@
             const d = gaps.map((g) => g[1]).sort((x, y) => x - y);
             const usual = d[d.length >> 1];
             const late = d.filter((g) => g > usual * 1.5).length;
-            box.textContent = `${gl ? 'WebGL' : '2D'}  ${Math.round(1000 / usual)} fps\nlate frames ${late} / ${d.length}\nworst ${d[d.length - 1].toFixed(0)} ms`;
+            const w = work.map((x) => x[1]).sort((x, y) => x - y);
+            box.textContent = `${gl ? 'WebGL' : '2D'}  ${Math.round(1000 / usual)} fps\nlate frames ${late} / ${d.length}\nworst gap ${d[d.length - 1].toFixed(0)} ms\nour work ${w[w.length >> 1].toFixed(1)} ms, max ${w[w.length - 1].toFixed(1)}`;
         };
     })();
     function run() {
