@@ -317,10 +317,13 @@
         // across the curve, not straight up and down, so slopes stay fat.
         const brush = full * (1 - spread);
         // The line and the water are the same for every band: work them out once.
+        // The water only shows on the line: leaving the line, its splash
+        // fades out with the morph instead of tossing the thick wave around.
+        const wet = lerp(a === STATES[0] ? 1 : 0, b === STATES[0] ? 1 : 0, m);
         let n = 0;
         for (let x = -2 * step - th; x <= W + 2 * step + th && n < MAXP; x += step) {
             xs[n] = x;
-            base[n] = (lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa;
+            base[n] = (lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + (wet ? water(x) * sa * wet : 0);
             n++;
         }
         // With no spread all six bands sit on top of each other: draw just one.
