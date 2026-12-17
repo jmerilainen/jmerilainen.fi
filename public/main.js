@@ -240,8 +240,6 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, W, H);
         ctx.fillStyle = ink;
-        ctx.strokeStyle = ink;
-        ctx.lineJoin = 'round';
         for (let i = 0; i < bands; i++) {
                 const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
@@ -259,20 +257,33 @@
                 ups.push(yc + line + (full ? wave(t + i * 0.45 * spread) * full : 0));
                 downs.push(yc + line + (full ? wave(t + (i * 0.45 + 0.48) * spread) * full : 0));
             }
-            // The brush part is drawn as a stroke with round joins, so tight
-            // curves on small screens stay round instead of forming spikes.
+            // The brush part pushes each edge out along the curve's normal,
+            // so slopes stay as fat as crests. Filling that one shape is much
+            // cheaper for phones than stroking a wide line every frame.
             const flat = (1 - brush) * th / 2;
+            const half = brush * th / 2;
+            const n = xs.length;
             ctx.beginPath();
-            ctx.moveTo(xs[0], ups[0] - flat);
-            for (let j = 1; j < xs.length; j++) ctx.lineTo(xs[j], ups[j] - flat);
-            for (let j = xs.length - 1; j >= 0; j--) ctx.lineTo(xs[j], downs[j] + flat);
+            for (let j = 0; j < n; j++) {
+                const p = Math.max(0, j - 1);
+                const q = Math.min(n - 1, j + 1);
+                const dx = xs[q] - xs[p];
+                const dy = ups[q] - ups[p];
+                const len = Math.hypot(dx, dy) || 1;
+                const x = xs[j] + (dy / len) * half;
+                const y = ups[j] - flat - (dx / len) * half;
+                if (j) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+            }
+            for (let j = n - 1; j >= 0; j--) {
+                const p = Math.max(0, j - 1);
+                const q = Math.min(n - 1, j + 1);
+                const dx = xs[q] - xs[p];
+                const dy = downs[q] - downs[p];
+                const len = Math.hypot(dx, dy) || 1;
+                ctx.lineTo(xs[j] - (dy / len) * half, downs[j] + flat + (dx / len) * half);
+            }
             ctx.closePath();
             ctx.fill();
-            const stroke = brush * th;
-            if (stroke > 0.05) {
-                ctx.lineWidth = stroke;
-                ctx.stroke();
-            }
         }
     }
 
