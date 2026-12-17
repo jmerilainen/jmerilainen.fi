@@ -141,7 +141,9 @@
         gl.clearColor(0, 0, 0, 0);
         return true;
     }
-    if (!setupGL()) ctx = canvas.getContext('2d');
+    // ?engine=2d forces the 2D canvas, to compare the two on a device.
+    const params = new URLSearchParams(location.search);
+    if (params.get('engine') === '2d' || !setupGL()) ctx = canvas.getContext('2d');
     canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
     canvas.addEventListener('webglcontextrestored', () => {
         setupGL();
@@ -379,7 +381,30 @@
             requestAnimationFrame(frame);
         }
         draw(now);
+        if (stats) stats(now);
     }
+
+    // ?stats shows frame timing over the last 5 seconds: how many frames
+    // came late (took over 1.5x the usual frame time) and the worst gap.
+    const stats = params.has('stats') && (() => {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9;padding:6px 8px;font:12px/1.4 ui-monospace,monospace;background:rgba(0,0,0,.7);color:#fff;border-radius:4px;pointer-events:none;white-space:pre';
+        document.body.appendChild(box);
+        const gaps = [];
+        let prev = 0;
+        let shown = 0;
+        return (now) => {
+            if (prev) gaps.push([now, now - prev]);
+            prev = now;
+            while (gaps.length && now - gaps[0][0] > 5000) gaps.shift();
+            if (now - shown < 500 || gaps.length < 10) return;
+            shown = now;
+            const d = gaps.map((g) => g[1]).sort((x, y) => x - y);
+            const usual = d[d.length >> 1];
+            const late = d.filter((g) => g > usual * 1.5).length;
+            box.textContent = `${gl ? 'WebGL' : '2D'}  ${Math.round(1000 / usual)} fps\nlate frames ${late} / ${d.length}\nworst ${d[d.length - 1].toFixed(0)} ms`;
+        };
+    })();
     function run() {
         if (running || reduceMotion.matches) return;
         running = true;
