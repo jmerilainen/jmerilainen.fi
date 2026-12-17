@@ -15,8 +15,8 @@
         ripple: 0.4, // 0 = one clean swell, 1 = trailing ripples like water
         width: 0.1, // how wide the push is (share of the screen)
         lineSplash: 70, // height of the splash into the line (px at 1280 wide)
-        stripeSplash: 30, // into the stripes
-        fatSplash: 40, // into the cobalt wave
+        stripeSplash: 0, // into the stripes: only the line splashes
+        fatSplash: 0, // into the cobalt wave
     };
     window.waveTuning = P;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
