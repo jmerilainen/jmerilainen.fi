@@ -13,11 +13,10 @@
         speed: 0.45, // how fast the push travels (screen widths per second)
         settle: 8, // seconds for the water to calm down again
         ripple: 0.4, // 0 = one clean swell, 1 = trailing ripples like water
-        width: 0.1, // how wide the push into the line is (share of the screen)
-        smallWidth: 0.04, // the cobalt and stripe pushes: narrower, so they ripple out instead of lifting the whole wave
+        width: 0.1, // how wide the push is (share of the screen)
         lineSplash: 70, // height of the splash into the line (px at 1280 wide)
-        stripeSplash: 10, // into the stripes
-        fatSplash: 14, // into the cobalt wave
+        stripeSplash: 0, // into the stripes: only the line splashes
+        fatSplash: 0, // into the cobalt wave
     };
     window.waveTuning = P;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -230,7 +229,7 @@
             if (r < 0 || r > 1) continue;
             const f = Math.sin(Math.PI * r) * p.size;
             for (let j = 1; j < N; j++) {
-                const d = (U0 + j * DU - p.x) / p.width;
+                const d = (U0 + j * DU - p.x) / P.width;
                 vel[j] += dt * f * Math.exp(-d * d);
             }
             force++;
@@ -243,7 +242,7 @@
     }
 
     // Push strength that gives roughly the asked height in pixels.
-    const pushFor = (px, width) => px * 4.5 * P.speed / width;
+    const pushFor = (px) => px * 4.5 * P.speed / P.width;
 
     // Work arrays for the drawing, made once so frames create no garbage
     // (clean-up pauses show up as the odd skipped frame).
@@ -270,10 +269,9 @@
         const m = smooth(clamp(s / dur));
         // Queue the push for this change once its release moment comes.
         if (pending && s >= P.release * dur) {
-            const width = b.full ? P.smallWidth : P.width;
-            const size = pushFor(b.full ? (b.spread ? P.stripeSplash : P.fatSplash) : P.lineSplash, width);
+            const size = pushFor(b.full ? (b.spread ? P.stripeSplash : P.fatSplash) : P.lineSplash);
             const x = 0.5 + (Math.random() - 0.5) * 0.16;
-            pushes.push({ at: simT, x, size, width });
+            pushes.push({ at: simT, x, size });
             pending = false;
         }
         // Fixed steps for the water, so it runs at the same pace on 60 Hz,
