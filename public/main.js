@@ -48,7 +48,7 @@
     let pending = false;
     let lastT = 0;
     let simDebt = 0;
-    let lastColours = '';
+    let lastColours = -1;
     let ink = STATES[current].fg;
     let dpr = 1;
     let start = performance.now();
@@ -89,7 +89,8 @@
         W = sea.clientWidth;
         H = sea.clientHeight;
         floor = card.offsetTop;
-        dpr = Math.min(window.devicePixelRatio || 1, 3);
+        // Past 2x the extra pixels are barely visible but cost every frame.
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
     }
@@ -153,7 +154,7 @@
             }
             force++;
         }
-        pushes = pushes.filter((p) => simT - p.at < 1);
+        if (pushes.length && simT - pushes[0].at >= 1) pushes = pushes.filter((p) => simT - p.at < 1);
         simPrev.set(sim);
         for (let j = 1; j < N; j++) sim[j] += dt * vel[j];
         simT += dt;
@@ -162,6 +163,14 @@
 
     // Push strength that gives roughly the asked height in pixels.
     const pushFor = (px) => px * 4.5 * P.speed / P.width;
+
+    // Work arrays for the drawing, made once so frames create no garbage
+    // (clean-up pauses show up as the odd skipped frame).
+    const MAXP = 4096;
+    const xs = new Float64Array(MAXP);
+    const base = new Float64Array(MAXP);
+    const ups = new Float64Array(MAXP);
+    const downs = new Float64Array(MAXP);
 
     const water = (x) => {
         const f = (x / W - U0) / DU;
@@ -204,7 +213,7 @@
         // Background and ink blend through the middle of the morph.
         const flip = smooth(clamp((m - 0.3) / 0.4));
         // Only touch the styles while the colours actually change.
-        const colours = `${previous}${current}${m.toFixed(3)}${flip.toFixed(3)}`;
+        const colours = previous * 1e8 + current * 1e7 + Math.round(m * 1000) * 1e3 + Math.round(flip * 1000);
         if (colours !== lastColours) {
             lastColours = colours;
             const fg = mix(a.fg, b.fg, flip);
@@ -229,11 +238,11 @@
         // across the curve, not straight up and down, so slopes stay fat.
         const brush = full * (1 - spread);
         // The line and the water are the same for every band: work them out once.
-        const xs = [];
-        const base = [];
-        for (let x = -2 * step - th; x <= W + 2 * step + th; x += step) {
-            xs.push(x);
-            base.push((lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa);
+        let n = 0;
+        for (let x = -2 * step - th; x <= W + 2 * step + th && n < MAXP; x += step) {
+            xs[n] = x;
+            base[n] = (lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa;
+            n++;
         }
         // With no spread all six bands sit on top of each other: draw just one.
         const bands = spread < 0.002 ? 1 : BANDS;
@@ -241,28 +250,34 @@
         ctx.clearRect(0, 0, W, H);
         ctx.fillStyle = ink;
         for (let i = 0; i < bands; i++) {
-                const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
+            const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
             const qa = lerp(1, q.amp, spread);
             const qk = k * lerp(1, q.k, spread);
             const qp = q.phase * spread;
-            const ups = [];
-            const downs = [];
-            for (let j = 0; j < xs.length; j++) {
+            const phUp = (t + i * 0.45 * spread) * sp;
+            const phDown = (t + (i * 0.45 + 0.48) * spread) * sp;
+            const amp = qa * A * full;
+            for (let j = 0; j < n; j++) {
                 const x = xs[j];
+                const line = yc + base[j];
+                if (!full) {
+                    ups[j] = line;
+                    downs[j] = line;
+                    continue;
+                }
+                const kx = x * qk;
                 // The cobalt wave's crests each get a slightly different height.
-                const vary = (ph) => 1 + brush * 0.1 * Math.sin((x * qk - ph * sp) / 2.6 + 0.5);
-                const wave = (ph) => vary(ph) * qa * A * (Math.sin(x * qk - ph * sp + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * sp * 0.7 + 1.3 - qp));
-                const line = base[j];
-                ups.push(yc + line + (full ? wave(t + i * 0.45 * spread) * full : 0));
-                downs.push(yc + line + (full ? wave(t + (i * 0.45 + 0.48) * spread) * full : 0));
+                ups[j] = line + amp * (1 + brush * 0.1 * Math.sin((kx - phUp) / 2.6 + 0.5))
+                    * (Math.sin(kx - phUp + qp) + 0.3 * Math.sin(kx * 2.3 + phUp * 0.7 + 1.3 - qp));
+                downs[j] = line + amp * (1 + brush * 0.1 * Math.sin((kx - phDown) / 2.6 + 0.5))
+                    * (Math.sin(kx - phDown + qp) + 0.3 * Math.sin(kx * 2.3 + phDown * 0.7 + 1.3 - qp));
             }
             // The brush part pushes each edge out along the curve's normal,
             // so slopes stay as fat as crests. Filling that one shape is much
             // cheaper for phones than stroking a wide line every frame.
             const flat = (1 - brush) * th / 2;
             const half = brush * th / 2;
-            const n = xs.length;
             ctx.beginPath();
             for (let j = 0; j < n; j++) {
                 const p = Math.max(0, j - 1);
