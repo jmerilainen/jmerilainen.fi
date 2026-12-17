@@ -1,8 +1,8 @@
 (() => {
     const sea = document.getElementById('sea');
-    const svg = sea.querySelector('.waves');
+    const canvas = sea.querySelector('.waves');
+    const ctx = canvas.getContext('2d');
     const button = sea.querySelector('.change');
-    const NS = 'http://www.w3.org/2000/svg';
     const BANDS = 6;
     // Timing and water. A change morphs one look into the next. At the
     // moment of release the water gets a push: a real (simulated) wave starts
@@ -41,11 +41,6 @@
         return { amp: 1 + 0.04 * r(1), k: 1 + 0.012 * r(3), phase: 0.12 * r(4) };
     });
 
-    const paths = Array.from({ length: BANDS }, () => {
-        const p = document.createElementNS(NS, 'path');
-        svg.appendChild(p);
-        return p;
-    });
 
     let current = Math.floor(Math.random() * STATES.length);
     let previous = current;
@@ -54,6 +49,8 @@
     let lastT = 0;
     let simDebt = 0;
     let lastColours = '';
+    let ink = STATES[current].fg;
+    let dpr = 1;
     let start = performance.now();
     const card = sea.querySelector('.card');
     let W = 0;
@@ -92,7 +89,9 @@
         W = sea.clientWidth;
         H = sea.clientHeight;
         floor = card.offsetTop;
-        svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        dpr = Math.min(window.devicePixelRatio || 1, 3);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
     }
 
     // Wave lengths for the line: a narrow band around the ~, speeds from
@@ -127,6 +126,8 @@
     const U0 = -0.2;
     const DU = 1.4 / N;
     const sim = new Float32Array(N + 1);
+    const simPrev = new Float32Array(N + 1);
+    const shown = new Float32Array(N + 1);
     const vel = new Float32Array(N + 1);
     let pushes = []; // { at, x, size }
     let simT = 0;
@@ -153,6 +154,7 @@
             force++;
         }
         pushes = pushes.filter((p) => simT - p.at < 1);
+        simPrev.set(sim);
         for (let j = 1; j < N; j++) sim[j] += dt * vel[j];
         simT += dt;
         return force;
@@ -164,7 +166,7 @@
     const water = (x) => {
         const f = (x / W - U0) / DU;
         const j = Math.max(0, Math.min(N - 1, Math.floor(f)));
-        return sim[j] + (sim[j + 1] - sim[j]) * (f - j);
+        return shown[j] + (shown[j + 1] - shown[j]) * (f - j);
     };
 
     function draw(now) {
@@ -191,6 +193,11 @@
             stepWater(0.004);
             simDebt -= 0.004;
         }
+        // The water moves in fixed steps, but frames don't land on them:
+        // show the water between its last two steps so it glides instead
+        // of moving 4 steps one frame and 5 the next.
+        const between = simDebt / 0.004;
+        for (let j = 0; j <= N; j++) shown[j] = simPrev[j] + (sim[j] - simPrev[j]) * between;
         const sx = Math.max(W / 1280, 0.6);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
@@ -201,8 +208,8 @@
         if (colours !== lastColours) {
             lastColours = colours;
             const fg = mix(a.fg, b.fg, flip);
+            ink = fg;
             sea.style.setProperty('--bg', mix(a.bg, b.bg, m));
-            sea.style.setProperty('--fg', fg);
             sea.style.setProperty('--ink', fg);
         }
 
@@ -230,14 +237,13 @@
         }
         // With no spread all six bands sit on top of each other: draw just one.
         const bands = spread < 0.002 ? 1 : BANDS;
-        for (let i = 0; i < BANDS; i++) {
-            if (i >= bands) {
-                if (paths[i].getAttribute('d')) paths[i].setAttribute('d', '');
-                continue;
-            }
-            const top = [];
-            const bottom = [];
-            const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = ink;
+        ctx.strokeStyle = ink;
+        ctx.lineJoin = 'round';
+        for (let i = 0; i < bands; i++) {
+                const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
             const qa = lerp(1, q.amp, spread);
             const qk = k * lerp(1, q.k, spread);
@@ -253,19 +259,38 @@
                 ups.push(yc + line + (full ? wave(t + i * 0.45 * spread) * full : 0));
                 downs.push(yc + line + (full ? wave(t + (i * 0.45 + 0.48) * spread) * full : 0));
             }
-            // The brush part is drawn as a real SVG stroke with round joins, so
-            // tight curves on small screens stay round instead of forming spikes.
+            // The brush part is drawn as a stroke with round joins, so tight
+            // curves on small screens stay round instead of forming spikes.
             const flat = (1 - brush) * th / 2;
-            for (let j = 0; j < xs.length; j++) {
-                top.push(`${xs[j]} ${(ups[j] - flat).toFixed(1)}`);
-                bottom.push(`${xs[j]} ${(downs[j] + flat).toFixed(1)}`);
+            ctx.beginPath();
+            ctx.moveTo(xs[0], ups[0] - flat);
+            for (let j = 1; j < xs.length; j++) ctx.lineTo(xs[j], ups[j] - flat);
+            for (let j = xs.length - 1; j >= 0; j--) ctx.lineTo(xs[j], downs[j] + flat);
+            ctx.closePath();
+            ctx.fill();
+            const stroke = brush * th;
+            if (stroke > 0.05) {
+                ctx.lineWidth = stroke;
+                ctx.stroke();
             }
-            const stroke = (brush * th).toFixed(1);
-            if (paths[i].style.strokeWidth !== `${stroke}px`) paths[i].style.strokeWidth = `${stroke}px`;
-            paths[i].setAttribute('d', `M${top.join('L')}L${bottom.reverse().join('L')}Z`);
         }
+    }
 
-        if (!reduceMotion.matches) requestAnimationFrame(draw);
+    // Ask for the next frame before drawing this one, so a hiccup in one
+    // frame can never stop the animation.
+    let running = false;
+    function frame(now) {
+        if (reduceMotion.matches) {
+            running = false;
+        } else {
+            requestAnimationFrame(frame);
+        }
+        draw(now);
+    }
+    function run() {
+        if (running || reduceMotion.matches) return;
+        running = true;
+        requestAnimationFrame(frame);
     }
 
     function next() {
@@ -289,10 +314,13 @@
     button.addEventListener('click', next);
     window.addEventListener('resize', () => {
         resize();
-        if (reduceMotion.matches) draw(performance.now());
+        draw(performance.now());
     });
+    reduceMotion.addEventListener('change', run);
+    window.addEventListener('pageshow', run);
 
     sea.dataset.look = current;
     resize();
-    requestAnimationFrame(draw);
+    draw(performance.now());
+    run();
 })();
