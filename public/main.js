@@ -1,8 +1,7 @@
 (() => {
     const sea = document.getElementById('sea');
-    const svg = sea.querySelector('.waves');
+    const canvas = sea.querySelector('.waves');
     const button = sea.querySelector('.change');
-    const NS = 'http://www.w3.org/2000/svg';
     const BANDS = 6;
     // Timing and water. A change morphs one look into the next. At the
     // moment of release the water gets a push: a real (simulated) wave starts
@@ -16,8 +15,8 @@
         ripple: 0.4, // 0 = one clean swell, 1 = trailing ripples like water
         width: 0.1, // how wide the push is (share of the screen)
         lineSplash: 70, // height of the splash into the line (px at 1280 wide)
-        stripeSplash: 30, // into the stripes
-        fatSplash: 40, // into the cobalt wave
+        stripeSplash: 0, // into the stripes: only the line splashes
+        fatSplash: 0, // into the cobalt wave
     };
     window.waveTuning = P;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -41,11 +40,6 @@
         return { amp: 1 + 0.04 * r(1), k: 1 + 0.012 * r(3), phase: 0.12 * r(4) };
     });
 
-    const paths = Array.from({ length: BANDS }, () => {
-        const p = document.createElementNS(NS, 'path');
-        svg.appendChild(p);
-        return p;
-    });
 
     let current = Math.floor(Math.random() * STATES.length);
     let previous = current;
@@ -53,7 +47,9 @@
     let pending = false;
     let lastT = 0;
     let simDebt = 0;
-    let lastColours = '';
+    let lastColours = -1;
+    let ink = [0, 0, 0];
+    let dpr = 1;
     let start = performance.now();
     const card = sea.querySelector('.card');
     let W = 0;
@@ -85,14 +81,98 @@
         const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
             -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
             -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
-        return `rgb(${rgb.map((v) => Math.round(255 * Math.max(0, Math.min(1, toSrgb(Math.max(0, v)))))).join(',')})`;
+        return rgb.map((v) => Math.round(255 * Math.max(0, Math.min(1, toSrgb(Math.max(0, v))))));
     };
+    const css = (rgb) => `rgb(${rgb.join(',')})`;
 
     function resize() {
         W = sea.clientWidth;
         H = sea.clientHeight;
         floor = card.offsetTop;
-        svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        // Past 2x the extra pixels are barely visible but cost every frame.
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+
+    // Drawing. The page works out each band's top and bottom edge on the
+    // CPU (a few hundred numbers) and hands them to the GPU as one strip of
+    // triangles per band, so filling the screen costs the CPU nothing.
+    // Without WebGL the same edges are filled with a 2D canvas.
+    const verts = new Float32Array(4096 * 4 * BANDS);
+    let gl = null;
+    let ctx = null;
+    let glBuffer = null;
+    let glRes = null;
+    let glInk = null;
+    function setupGL() {
+        gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' });
+        if (!gl) return false;
+        const shader = (type, src) => {
+            const sh = gl.createShader(type);
+            gl.shaderSource(sh, src);
+            gl.compileShader(sh);
+            return sh;
+        };
+        const prog = gl.createProgram();
+        gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
+            attribute vec2 p;
+            uniform vec2 res;
+            void main() { gl_Position = vec4(p.x / res.x * 2.0 - 1.0, 1.0 - p.y / res.y * 2.0, 0.0, 1.0); }`));
+        gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
+            precision mediump float;
+            uniform vec3 ink;
+            void main() { gl_FragColor = vec4(ink, 1.0); }`));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            gl = null;
+            return false;
+        }
+        gl.useProgram(prog);
+        glBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, verts.byteLength, gl.DYNAMIC_DRAW);
+        const loc = gl.getAttribLocation(prog, 'p');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        glRes = gl.getUniformLocation(prog, 'res');
+        glInk = gl.getUniformLocation(prog, 'ink');
+        gl.clearColor(0, 0, 0, 0);
+        return true;
+    }
+    // ?engine=2d forces the 2D canvas, to compare the two on a device.
+    const params = new URLSearchParams(location.search);
+    if (params.get('engine') === '2d' || !setupGL()) ctx = canvas.getContext('2d');
+    canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => {
+        setupGL();
+        resize();
+    });
+
+    // Fill the bands: verts holds, per band, n pairs of (top x, y, bottom x, y).
+    function paint(bands, n) {
+        const count = bands * n * 2;
+        if (gl) {
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.uniform2f(glRes, W, H);
+            gl.uniform3f(glInk, ink[0] / 255, ink[1] / 255, ink[2] / 255);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts.subarray(0, count * 2));
+            for (let i = 0; i < bands; i++) gl.drawArrays(gl.TRIANGLE_STRIP, i * n * 2, n * 2);
+            return;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = css(ink);
+        for (let i = 0; i < bands; i++) {
+            const o = i * n * 4;
+            ctx.beginPath();
+            ctx.moveTo(verts[o], verts[o + 1]);
+            for (let j = 1; j < n; j++) ctx.lineTo(verts[o + j * 4], verts[o + j * 4 + 1]);
+            for (let j = n - 1; j >= 0; j--) ctx.lineTo(verts[o + j * 4 + 2], verts[o + j * 4 + 3]);
+            ctx.closePath();
+            ctx.fill();
+        }
     }
 
     // Wave lengths for the line: a narrow band around the ~, speeds from
@@ -127,6 +207,8 @@
     const U0 = -0.2;
     const DU = 1.4 / N;
     const sim = new Float32Array(N + 1);
+    const simPrev = new Float32Array(N + 1);
+    const shown = new Float32Array(N + 1);
     const vel = new Float32Array(N + 1);
     let pushes = []; // { at, x, size }
     let simT = 0;
@@ -152,7 +234,8 @@
             }
             force++;
         }
-        pushes = pushes.filter((p) => simT - p.at < 1);
+        if (pushes.length && simT - pushes[0].at >= 1) pushes = pushes.filter((p) => simT - p.at < 1);
+        simPrev.set(sim);
         for (let j = 1; j < N; j++) sim[j] += dt * vel[j];
         simT += dt;
         return force;
@@ -161,10 +244,18 @@
     // Push strength that gives roughly the asked height in pixels.
     const pushFor = (px) => px * 4.5 * P.speed / P.width;
 
+    // Work arrays for the drawing, made once so frames create no garbage
+    // (clean-up pauses show up as the odd skipped frame).
+    const MAXP = 4096; // matches the size of verts
+    const xs = new Float64Array(MAXP);
+    const base = new Float64Array(MAXP);
+    const ups = new Float64Array(MAXP);
+    const downs = new Float64Array(MAXP);
+
     const water = (x) => {
         const f = (x / W - U0) / DU;
         const j = Math.max(0, Math.min(N - 1, Math.floor(f)));
-        return sim[j] + (sim[j + 1] - sim[j]) * (f - j);
+        return shown[j] + (shown[j + 1] - shown[j]) * (f - j);
     };
 
     function draw(now) {
@@ -191,19 +282,23 @@
             stepWater(0.004);
             simDebt -= 0.004;
         }
+        // The water moves in fixed steps, but frames don't land on them:
+        // show the water between its last two steps so it glides instead
+        // of moving 4 steps one frame and 5 the next.
+        const between = simDebt / 0.004;
+        for (let j = 0; j <= N; j++) shown[j] = simPrev[j] + (sim[j] - simPrev[j]) * between;
         const sx = Math.max(W / 1280, 0.6);
         const sa = Math.max(Math.min(W / 1280, H / 800), 0.55);
 
         // Background and ink blend through the middle of the morph.
         const flip = smooth(clamp((m - 0.3) / 0.4));
         // Only touch the styles while the colours actually change.
-        const colours = `${previous}${current}${m.toFixed(3)}${flip.toFixed(3)}`;
+        const colours = previous * 1e8 + current * 1e7 + Math.round(m * 1000) * 1e3 + Math.round(flip * 1000);
         if (colours !== lastColours) {
             lastColours = colours;
-            const fg = mix(a.fg, b.fg, flip);
-            sea.style.setProperty('--bg', mix(a.bg, b.bg, m));
-            sea.style.setProperty('--fg', fg);
-            sea.style.setProperty('--ink', fg);
+            ink = mix(a.fg, b.fg, flip);
+            sea.style.setProperty('--bg', css(mix(a.bg, b.bg, m)));
+            sea.style.setProperty('--ink', css(ink));
         }
 
         const first = Math.max(40, H * 0.0875);
@@ -222,50 +317,106 @@
         // across the curve, not straight up and down, so slopes stay fat.
         const brush = full * (1 - spread);
         // The line and the water are the same for every band: work them out once.
-        const xs = [];
-        const base = [];
-        for (let x = -2 * step - th; x <= W + 2 * step + th; x += step) {
-            xs.push(x);
-            base.push((lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + water(x) * sa);
+        // The water only shows on the line: leaving the line, its splash
+        // fades out with the morph instead of tossing the thick wave around.
+        const wet = lerp(a === STATES[0] ? 1 : 0, b === STATES[0] ? 1 : 0, m);
+        let n = 0;
+        for (let x = -2 * step - th; x <= W + 2 * step + th && n < MAXP; x += step) {
+            xs[n] = x;
+            base[n] = (lineAmp ? viiva(x, t, sx, sa) * lineAmp : 0) + (wet ? water(x) * sa * wet : 0);
+            n++;
         }
         // With no spread all six bands sit on top of each other: draw just one.
         const bands = spread < 0.002 ? 1 : BANDS;
-        for (let i = 0; i < BANDS; i++) {
-            if (i >= bands) {
-                if (paths[i].getAttribute('d')) paths[i].setAttribute('d', '');
-                continue;
-            }
-            const top = [];
-            const bottom = [];
+        for (let i = 0; i < bands; i++) {
             const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
             const qa = lerp(1, q.amp, spread);
             const qk = k * lerp(1, q.k, spread);
             const qp = q.phase * spread;
-            const ups = [];
-            const downs = [];
-            for (let j = 0; j < xs.length; j++) {
+            const phUp = (t + i * 0.45 * spread) * sp;
+            const phDown = (t + (i * 0.45 + 0.48) * spread) * sp;
+            const amp = qa * A * full;
+            for (let j = 0; j < n; j++) {
                 const x = xs[j];
+                const line = yc + base[j];
+                if (!full) {
+                    ups[j] = line;
+                    downs[j] = line;
+                    continue;
+                }
+                const kx = x * qk;
                 // The cobalt wave's crests each get a slightly different height.
-                const vary = (ph) => 1 + brush * 0.1 * Math.sin((x * qk - ph * sp) / 2.6 + 0.5);
-                const wave = (ph) => vary(ph) * qa * A * (Math.sin(x * qk - ph * sp + qp) + 0.3 * Math.sin(x * qk * 2.3 + ph * sp * 0.7 + 1.3 - qp));
-                const line = base[j];
-                ups.push(yc + line + (full ? wave(t + i * 0.45 * spread) * full : 0));
-                downs.push(yc + line + (full ? wave(t + (i * 0.45 + 0.48) * spread) * full : 0));
+                ups[j] = line + amp * (1 + brush * 0.1 * Math.sin((kx - phUp) / 2.6 + 0.5))
+                    * (Math.sin(kx - phUp + qp) + 0.3 * Math.sin(kx * 2.3 + phUp * 0.7 + 1.3 - qp));
+                downs[j] = line + amp * (1 + brush * 0.1 * Math.sin((kx - phDown) / 2.6 + 0.5))
+                    * (Math.sin(kx - phDown + qp) + 0.3 * Math.sin(kx * 2.3 + phDown * 0.7 + 1.3 - qp));
             }
-            // The brush part is drawn as a real SVG stroke with round joins, so
-            // tight curves on small screens stay round instead of forming spikes.
+            // The brush part pushes each edge out along the curve's normal,
+            // so slopes stay as fat as crests.
             const flat = (1 - brush) * th / 2;
-            for (let j = 0; j < xs.length; j++) {
-                top.push(`${xs[j]} ${(ups[j] - flat).toFixed(1)}`);
-                bottom.push(`${xs[j]} ${(downs[j] + flat).toFixed(1)}`);
+            const half = brush * th / 2;
+            const o = i * n * 4;
+            for (let j = 0; j < n; j++) {
+                const p = j ? j - 1 : 0;
+                const q = j < n - 1 ? j + 1 : n - 1;
+                const dx = xs[q] - xs[p];
+                let dy = ups[q] - ups[p];
+                let len = Math.sqrt(dx * dx + dy * dy) || 1;
+                verts[o + j * 4] = xs[j] + (dy / len) * half;
+                verts[o + j * 4 + 1] = ups[j] - flat - (dx / len) * half;
+                dy = downs[q] - downs[p];
+                len = Math.sqrt(dx * dx + dy * dy) || 1;
+                verts[o + j * 4 + 2] = xs[j] - (dy / len) * half;
+                verts[o + j * 4 + 3] = downs[j] + flat + (dx / len) * half;
             }
-            const stroke = (brush * th).toFixed(1);
-            if (paths[i].style.strokeWidth !== `${stroke}px`) paths[i].style.strokeWidth = `${stroke}px`;
-            paths[i].setAttribute('d', `M${top.join('L')}L${bottom.reverse().join('L')}Z`);
         }
+        paint(bands, n);
+    }
 
-        if (!reduceMotion.matches) requestAnimationFrame(draw);
+    // Ask for the next frame before drawing this one, so a hiccup in one
+    // frame can never stop the animation.
+    let running = false;
+    function frame(now) {
+        if (reduceMotion.matches) {
+            running = false;
+        } else {
+            requestAnimationFrame(frame);
+        }
+        const before = stats ? performance.now() : 0;
+        draw(now);
+        if (stats) stats(now, performance.now() - before);
+    }
+
+    // ?stats shows frame timing over the last 5 seconds: how many frames
+    // came late (took over 1.5x the usual frame time) and the worst gap.
+    const stats = params.has('stats') && (() => {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9;padding:6px 8px;font:12px/1.4 ui-monospace,monospace;background:rgba(0,0,0,.7);color:#fff;border-radius:4px;pointer-events:none;white-space:pre';
+        document.body.appendChild(box);
+        const gaps = [];
+        const work = [];
+        let prev = 0;
+        let shown = 0;
+        return (now, ms) => {
+            if (prev) gaps.push([now, now - prev]);
+            work.push([now, ms]);
+            while (work.length && now - work[0][0] > 5000) work.shift();
+            prev = now;
+            while (gaps.length && now - gaps[0][0] > 5000) gaps.shift();
+            if (now - shown < 500 || gaps.length < 10) return;
+            shown = now;
+            const d = gaps.map((g) => g[1]).sort((x, y) => x - y);
+            const usual = d[d.length >> 1];
+            const late = d.filter((g) => g > usual * 1.5).length;
+            const w = work.map((x) => x[1]).sort((x, y) => x - y);
+            box.textContent = `${gl ? 'WebGL' : '2D'}  ${Math.round(1000 / usual)} fps\nlate frames ${late} / ${d.length}\nworst gap ${d[d.length - 1].toFixed(0)} ms\nour work ${w[w.length >> 1].toFixed(1)} ms, max ${w[w.length - 1].toFixed(1)}`;
+        };
+    })();
+    function run() {
+        if (running || reduceMotion.matches) return;
+        running = true;
+        requestAnimationFrame(frame);
     }
 
     function next() {
@@ -289,10 +440,13 @@
     button.addEventListener('click', next);
     window.addEventListener('resize', () => {
         resize();
-        if (reduceMotion.matches) draw(performance.now());
+        draw(performance.now());
     });
+    reduceMotion.addEventListener('change', run);
+    window.addEventListener('pageshow', run);
 
     sea.dataset.look = current;
     resize();
-    requestAnimationFrame(draw);
+    draw(performance.now());
+    run();
 })();

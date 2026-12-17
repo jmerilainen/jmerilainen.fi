@@ -37,13 +37,6 @@ body {
     display: block;
 }
 
-.waves path {
-    fill: var(--fg, #13243F);
-    stroke: var(--fg, #13243F);
-    stroke-width: 0;
-    stroke-linejoin: round;
-}
-
 .card {
     position: absolute;
     left: clamp(20px, 4.4vw, 56px);
