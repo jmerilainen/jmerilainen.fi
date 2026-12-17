@@ -1,7 +1,6 @@
 (() => {
     const sea = document.getElementById('sea');
     const canvas = sea.querySelector('.waves');
-    const ctx = canvas.getContext('2d');
     const button = sea.querySelector('.change');
     const BANDS = 6;
     // Timing and water. A change morphs one look into the next. At the
@@ -49,7 +48,7 @@
     let lastT = 0;
     let simDebt = 0;
     let lastColours = -1;
-    let ink = STATES[current].fg;
+    let ink = [0, 0, 0];
     let dpr = 1;
     let start = performance.now();
     const card = sea.querySelector('.card');
@@ -82,8 +81,9 @@
         const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
             -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
             -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
-        return `rgb(${rgb.map((v) => Math.round(255 * Math.max(0, Math.min(1, toSrgb(Math.max(0, v)))))).join(',')})`;
+        return rgb.map((v) => Math.round(255 * Math.max(0, Math.min(1, toSrgb(Math.max(0, v))))));
     };
+    const css = (rgb) => `rgb(${rgb.join(',')})`;
 
     function resize() {
         W = sea.clientWidth;
@@ -93,6 +93,84 @@
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
+        if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+
+    // Drawing. The page works out each band's top and bottom edge on the
+    // CPU (a few hundred numbers) and hands them to the GPU as one strip of
+    // triangles per band, so filling the screen costs the CPU nothing.
+    // Without WebGL the same edges are filled with a 2D canvas.
+    const verts = new Float32Array(4096 * 4 * BANDS);
+    let gl = null;
+    let ctx = null;
+    let glBuffer = null;
+    let glRes = null;
+    let glInk = null;
+    function setupGL() {
+        gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' });
+        if (!gl) return false;
+        const shader = (type, src) => {
+            const sh = gl.createShader(type);
+            gl.shaderSource(sh, src);
+            gl.compileShader(sh);
+            return sh;
+        };
+        const prog = gl.createProgram();
+        gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
+            attribute vec2 p;
+            uniform vec2 res;
+            void main() { gl_Position = vec4(p.x / res.x * 2.0 - 1.0, 1.0 - p.y / res.y * 2.0, 0.0, 1.0); }`));
+        gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
+            precision mediump float;
+            uniform vec3 ink;
+            void main() { gl_FragColor = vec4(ink, 1.0); }`));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            gl = null;
+            return false;
+        }
+        gl.useProgram(prog);
+        glBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, glBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, verts.byteLength, gl.DYNAMIC_DRAW);
+        const loc = gl.getAttribLocation(prog, 'p');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        glRes = gl.getUniformLocation(prog, 'res');
+        glInk = gl.getUniformLocation(prog, 'ink');
+        gl.clearColor(0, 0, 0, 0);
+        return true;
+    }
+    if (!setupGL()) ctx = canvas.getContext('2d');
+    canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => {
+        setupGL();
+        resize();
+    });
+
+    // Fill the bands: verts holds, per band, n pairs of (top x, y, bottom x, y).
+    function paint(bands, n) {
+        const count = bands * n * 2;
+        if (gl) {
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.uniform2f(glRes, W, H);
+            gl.uniform3f(glInk, ink[0] / 255, ink[1] / 255, ink[2] / 255);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts.subarray(0, count * 2));
+            for (let i = 0; i < bands; i++) gl.drawArrays(gl.TRIANGLE_STRIP, i * n * 2, n * 2);
+            return;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = css(ink);
+        for (let i = 0; i < bands; i++) {
+            const o = i * n * 4;
+            ctx.beginPath();
+            ctx.moveTo(verts[o], verts[o + 1]);
+            for (let j = 1; j < n; j++) ctx.lineTo(verts[o + j * 4], verts[o + j * 4 + 1]);
+            for (let j = n - 1; j >= 0; j--) ctx.lineTo(verts[o + j * 4 + 2], verts[o + j * 4 + 3]);
+            ctx.closePath();
+            ctx.fill();
+        }
     }
 
     // Wave lengths for the line: a narrow band around the ~, speeds from
@@ -166,7 +244,7 @@
 
     // Work arrays for the drawing, made once so frames create no garbage
     // (clean-up pauses show up as the odd skipped frame).
-    const MAXP = 4096;
+    const MAXP = 4096; // matches the size of verts
     const xs = new Float64Array(MAXP);
     const base = new Float64Array(MAXP);
     const ups = new Float64Array(MAXP);
@@ -216,10 +294,9 @@
         const colours = previous * 1e8 + current * 1e7 + Math.round(m * 1000) * 1e3 + Math.round(flip * 1000);
         if (colours !== lastColours) {
             lastColours = colours;
-            const fg = mix(a.fg, b.fg, flip);
-            ink = fg;
-            sea.style.setProperty('--bg', mix(a.bg, b.bg, m));
-            sea.style.setProperty('--ink', fg);
+            ink = mix(a.fg, b.fg, flip);
+            sea.style.setProperty('--bg', css(mix(a.bg, b.bg, m)));
+            sea.style.setProperty('--ink', css(ink));
         }
 
         const first = Math.max(40, H * 0.0875);
@@ -246,9 +323,6 @@
         }
         // With no spread all six bands sit on top of each other: draw just one.
         const bands = spread < 0.002 ? 1 : BANDS;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, W, H);
-        ctx.fillStyle = ink;
         for (let i = 0; i < bands; i++) {
             const yc = lerp(floor / 2, first + ((last - first) * i) / (BANDS - 1), spread);
             const q = quirks[i];
@@ -274,32 +348,25 @@
                     * (Math.sin(kx - phDown + qp) + 0.3 * Math.sin(kx * 2.3 + phDown * 0.7 + 1.3 - qp));
             }
             // The brush part pushes each edge out along the curve's normal,
-            // so slopes stay as fat as crests. Filling that one shape is much
-            // cheaper for phones than stroking a wide line every frame.
+            // so slopes stay as fat as crests.
             const flat = (1 - brush) * th / 2;
             const half = brush * th / 2;
-            ctx.beginPath();
+            const o = i * n * 4;
             for (let j = 0; j < n; j++) {
-                const p = Math.max(0, j - 1);
-                const q = Math.min(n - 1, j + 1);
+                const p = j ? j - 1 : 0;
+                const q = j < n - 1 ? j + 1 : n - 1;
                 const dx = xs[q] - xs[p];
-                const dy = ups[q] - ups[p];
-                const len = Math.hypot(dx, dy) || 1;
-                const x = xs[j] + (dy / len) * half;
-                const y = ups[j] - flat - (dx / len) * half;
-                if (j) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+                let dy = ups[q] - ups[p];
+                let len = Math.sqrt(dx * dx + dy * dy) || 1;
+                verts[o + j * 4] = xs[j] + (dy / len) * half;
+                verts[o + j * 4 + 1] = ups[j] - flat - (dx / len) * half;
+                dy = downs[q] - downs[p];
+                len = Math.sqrt(dx * dx + dy * dy) || 1;
+                verts[o + j * 4 + 2] = xs[j] - (dy / len) * half;
+                verts[o + j * 4 + 3] = downs[j] + flat + (dx / len) * half;
             }
-            for (let j = n - 1; j >= 0; j--) {
-                const p = Math.max(0, j - 1);
-                const q = Math.min(n - 1, j + 1);
-                const dx = xs[q] - xs[p];
-                const dy = downs[q] - downs[p];
-                const len = Math.hypot(dx, dy) || 1;
-                ctx.lineTo(xs[j] - (dy / len) * half, downs[j] + flat + (dx / len) * half);
-            }
-            ctx.closePath();
-            ctx.fill();
         }
+        paint(bands, n);
     }
 
     // Ask for the next frame before drawing this one, so a hiccup in one
