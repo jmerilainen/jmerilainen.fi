@@ -1,17 +1,13 @@
 {
     "outputDirectory": "public",
-    "rewrites": [
-        {
-            "source": "/",
-            "has": [{ "type": "header", "key": "accept", "value": "(?<accept>.*text/markdown.*)" }],
-            "destination": "/index.md"
-        }
-    ],
     "headers": [
         {
             "source": "/",
             "headers": [
-                { "key": "Vary", "value": "Accept" },
+                {
+                    "key": "Vary",
+                    "value": "Accept"
+                },
                 {
                     "key": "Link",
                     "value": "</index.md>; rel=\"alternate\"; type=\"text/markdown\", </llms.txt>; rel=\"describedby\"; type=\"text/plain\", </sitemap.xml>; rel=\"sitemap\"; type=\"application/xml\", </.well-known/ai-catalog.json>; rel=\"ai-catalog\"; type=\"application/ai-catalog+json\", </.well-known/agent-skills/index.json>; rel=\"describedby\"; type=\"application/json\""
@@ -21,19 +17,36 @@
         {
             "source": "/(.*)\\.md",
             "headers": [
-                { "key": "Content-Type", "value": "text/markdown; charset=utf-8" },
-                { "key": "Vary", "value": "Accept" }
+                {
+                    "key": "Content-Type",
+                    "value": "text/markdown; charset=utf-8"
+                },
+                {
+                    "key": "Vary",
+                    "value": "Accept"
+                }
             ]
         },
         {
             "source": "/llms.txt",
-            "headers": [{ "key": "Content-Type", "value": "text/plain; charset=utf-8" }]
+            "headers": [
+                {
+                    "key": "Content-Type",
+                    "value": "text/plain; charset=utf-8"
+                }
+            ]
         },
         {
             "source": "/.well-known/ai-catalog.json",
             "headers": [
-                { "key": "Content-Type", "value": "application/ai-catalog+json" },
-                { "key": "Access-Control-Allow-Origin", "value": "*" }
+                {
+                    "key": "Content-Type",
+                    "value": "application/ai-catalog+json"
+                },
+                {
+                    "key": "Access-Control-Allow-Origin",
+                    "value": "*"
+                }
             ]
         }
     ]
