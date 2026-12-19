@@ -52,6 +52,8 @@
     let dpr = 1;
     let start = performance.now();
     const card = sea.querySelector('.card');
+    const root = document.documentElement;
+    const themeColor = document.querySelector('meta[name="theme-color"]');
     let W = 0;
     let H = 0;
     let floor = 0; // top of the name and links: the waves stay above it
@@ -324,8 +326,12 @@
         if (colours !== lastColours) {
             lastColours = colours;
             ink = mix(a.fg, b.fg, flip);
-            sea.style.setProperty('--bg', css(mix(a.bg, b.bg, m)));
-            sea.style.setProperty('--ink', css(ink));
+            // On the root, so the page behind the browser bars and the
+            // overscroll (which iOS Safari paints from the body) follow too.
+            const bg = css(mix(a.bg, b.bg, m));
+            root.style.setProperty('--bg', bg);
+            root.style.setProperty('--ink', css(ink));
+            if (themeColor) themeColor.content = bg;
         }
 
         const first = Math.max(40, H * 0.0875);

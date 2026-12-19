@@ -31,8 +31,8 @@ body {
 }
 
 body {
-    background: #EEF2F7;
-    color: #13243F;
+    background: var(--bg, #EEF2F7);
+    color: var(--ink, #13243F);
     font-family: 'Hanken Grotesk', system-ui, sans-serif;
     font-size: 16px;
     /* If a fallback font shows before the web font arrives, scale it to the
@@ -62,9 +62,10 @@ body {
 
 .card {
     position: absolute;
-    left: clamp(20px, 4.4vw, 56px);
-    right: clamp(20px, 4.4vw, 56px);
-    bottom: clamp(24px, 6vh, 48px);
+    /* Clear of the notch and home indicator on phones (viewport-fit=cover). */
+    left: max(clamp(20px, 4.4vw, 56px), env(safe-area-inset-left));
+    right: max(clamp(20px, 4.4vw, 56px), env(safe-area-inset-right));
+    bottom: max(clamp(24px, 6vh, 48px), env(safe-area-inset-bottom));
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -113,8 +114,8 @@ a:focus-visible,
 
 .change {
     position: absolute;
-    top: 16px;
-    left: 16px;
+    top: max(16px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
     padding: 10px 14px;
     border: 0;
     background: none;
@@ -127,4 +128,46 @@ a:focus-visible,
 
 .change:focus-visible {
     opacity: 1;
+}
+
+@media print {
+    #sea {
+        min-height: 0;
+        background: none;
+        color: #000;
+    }
+
+    .waves,
+    .change {
+        display: none;
+    }
+
+    .card {
+        position: static;
+        display: block;
+        padding: 2cm;
+    }
+
+    nav {
+        display: block;
+        margin-top: 1em;
+    }
+
+    a {
+        display: block;
+        margin: 0;
+        padding: 0.25em 0;
+    }
+
+    a[href^="http"]::after {
+        content: ': ' attr(href);
+    }
+
+    a[href^="mailto"]::after {
+        content: ': hello@jmerilainen.fi';
+    }
+}
+
+.lost {
+    cursor: auto;
 }
