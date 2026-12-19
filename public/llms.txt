@@ -1,0 +1,15 @@
+# Joonas Meriläinen
+
+> The personal site of Joonas Meriläinen: a one-page business card with email, GitHub and LinkedIn links.
+
+To reach Joonas, email hello@jmerilainen.fi. Code is on GitHub and work history is on LinkedIn.
+
+## Pages
+
+- [Home, as Markdown](https://jmerilainen.fi/index.md): name and contact links
+
+## Contact
+
+- [Email](mailto:hello@jmerilainen.fi): hello@jmerilainen.fi
+- [GitHub](https://github.com/jmerilainen)
+- [LinkedIn](https://www.linkedin.com/in/joonasmerilainen/)

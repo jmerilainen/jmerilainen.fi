@@ -1,0 +1,39 @@
+# jmerilainen.fi: a one-page business card. Everyone may read it.
+# Content Signals (https://contentsignals.org/): search and answers yes, model training no.
+
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+
+# AI search and answer crawlers
+User-agent: OAI-SearchBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: Amzn-SearchBot
+User-agent: DuckAssistBot
+User-agent: Meta-WebIndexer
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+
+# Fetchers acting for a person
+User-agent: ChatGPT-User
+User-agent: Claude-User
+User-agent: Perplexity-User
+User-agent: Amzn-User
+User-agent: Meta-ExternalFetcher
+User-agent: MistralAI-User
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+
+# AI training crawlers: welcome to read, asked not to train
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: Amazonbot
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+
+Sitemap: https://jmerilainen.fi/sitemap.xml

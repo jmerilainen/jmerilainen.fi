@@ -1,0 +1,12 @@
+{
+    "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+    "skills": [
+        {
+            "name": "contact-joonas",
+            "type": "skill-md",
+            "description": "How to get in touch with Joonas Meriläinen: email, GitHub and LinkedIn.",
+            "url": "https://jmerilainen.fi/.well-known/agent-skills/contact-joonas/SKILL.md",
+            "digest": "sha256:0c2b87bd1b1c1cffb3168d839e93a2825b3cfdc364494ec7e41dd28556dea9c3"
+        }
+    ]
+}
