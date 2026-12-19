@@ -469,6 +469,9 @@
         resize();
         draw(performance.now());
     });
+    // The waves stop above the name. Measure again once the web fonts are in,
+    // in case the swap moved it.
+    if (document.fonts) document.fonts.ready.then(() => { floor = card.offsetTop; });
     reduceMotion.addEventListener('change', run);
     window.addEventListener('pageshow', run);
 

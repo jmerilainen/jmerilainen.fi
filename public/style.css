@@ -35,6 +35,9 @@ body {
     color: #13243F;
     font-family: 'Hanken Grotesk', system-ui, sans-serif;
     font-size: 16px;
+    /* If a fallback font shows before the web font arrives, scale it to the
+       same x-height so the swap doesn't jump. */
+    font-size-adjust: from-font;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -79,6 +82,7 @@ h1 {
     font-variation-settings: 'wdth' 125;
     letter-spacing: 0.01em;
     text-transform: uppercase;
+    font-size-adjust: cap-height from-font; /* all caps: match cap height */
 }
 
 nav {
