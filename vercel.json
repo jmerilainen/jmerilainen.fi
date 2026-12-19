@@ -35,54 +35,6 @@
             ]
         },
         {
-            "source": "/",
-            "headers": [
-                {
-                    "key": "Vary",
-                    "value": "Accept"
-                },
-                {
-                    "key": "Link",
-                    "value": "</index.md>; rel=\"alternate\"; type=\"text/markdown\", </llms.txt>; rel=\"describedby\"; type=\"text/plain\", </sitemap.xml>; rel=\"sitemap\"; type=\"application/xml\", </.well-known/ai-catalog.json>; rel=\"ai-catalog\"; type=\"application/ai-catalog+json\", </.well-known/agent-skills/index.json>; rel=\"describedby\"; type=\"application/json\""
-                }
-            ]
-        },
-        {
-            "source": "/(.*)\\.md",
-            "headers": [
-                {
-                    "key": "Content-Type",
-                    "value": "text/markdown; charset=utf-8"
-                },
-                {
-                    "key": "Vary",
-                    "value": "Accept"
-                }
-            ]
-        },
-        {
-            "source": "/llms.txt",
-            "headers": [
-                {
-                    "key": "Content-Type",
-                    "value": "text/plain; charset=utf-8"
-                }
-            ]
-        },
-        {
-            "source": "/.well-known/ai-catalog.json",
-            "headers": [
-                {
-                    "key": "Content-Type",
-                    "value": "application/ai-catalog+json"
-                },
-                {
-                    "key": "Access-Control-Allow-Origin",
-                    "value": "*"
-                }
-            ]
-        },
-        {
             "source": "/fonts/(.*)",
             "headers": [
                 {
@@ -92,7 +44,7 @@
             ]
         },
         {
-            "source": "/(robots.txt|sitemap.xml|llms.txt|index.md|.well-known/.*)",
+            "source": "/(robots.txt|sitemap.xml|.well-known/security.txt)",
             "headers": [
                 {
                     "key": "Cross-Origin-Resource-Policy",
