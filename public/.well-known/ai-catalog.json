@@ -8,7 +8,7 @@
         {
             "identifier": "urn:air:jmerilainen.fi:contact:skill",
             "displayName": "Contact Joonas Meriläinen",
-            "type": "text/markdown",
+            "type": "text/markdown; profile=\"urn:air:agent-skills\"",
             "url": "https://jmerilainen.fi/.well-known/agent-skills/contact-joonas/SKILL.md",
             "representativeQueries": [
                 "how do I contact Joonas Meriläinen",
