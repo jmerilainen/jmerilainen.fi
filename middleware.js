@@ -17,6 +17,7 @@ export const FILES = [
     '/main.js',
     '/favicon.svg',
     '/apple-touch-icon.png',
+    '/og.png',
     '/404.html',
     '/engine.js',
     '/tools.js',
