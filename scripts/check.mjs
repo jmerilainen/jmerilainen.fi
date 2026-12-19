@@ -1,7 +1,8 @@
 // Checks that hand-written agent files stay in step with each other.
 // Run with `npm test`. There is no build step, so this is the guard instead.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { FILES } from '../middleware.js';
 
 const root = new URL('../public/', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root));
@@ -40,6 +41,15 @@ for (const path of ['index.md', 'llms.txt']) {
 for (const link of ['https://github.com/jmerilainen', 'https://www.linkedin.com/in/joonasmerilainen/']) {
     if (!html.includes(link)) fail(`index.html: missing ${link}`);
 }
+
+// The middleware's list of served paths matches the files in public/.
+const walk = (dir) =>
+    readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? walk(`${dir}${entry.name}/`) : [`/${dir}${entry.name}`],
+    );
+const served = new Set(walk(''));
+for (const path of served) if (!FILES.includes(path)) fail(`middleware.js FILES is missing ${path}`);
+for (const path of FILES) if (path !== '/' && !served.has(path)) fail(`middleware.js FILES lists ${path}, which is not in public/`);
 
 if (failures) process.exit(1);
 console.log('✓ agent files are consistent');
