@@ -17,6 +17,7 @@ export const FILES = [
     '/main.js',
     '/favicon.svg',
     '/engine.js',
+    '/tools.js',
     '/fonts/archivo-expanded-800.woff2',
     '/fonts/hanken-grotesk-500.woff2',
     '/.well-known/ai-catalog.json',
