@@ -157,6 +157,7 @@ a:focus-visible,
         display: block;
         margin: 0;
         padding: 0.25em 0;
+        overflow-wrap: anywhere;
     }
 
     a[href^="http"]::after {
