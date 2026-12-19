@@ -52,6 +52,8 @@
     let dpr = 1;
     let start = performance.now();
     const card = sea.querySelector('.card');
+    const root = document.documentElement;
+    const themeColor = document.querySelector('meta[name="theme-color"]');
     let W = 0;
     let H = 0;
     let floor = 0; // top of the name and links: the waves stay above it
@@ -141,9 +143,35 @@
         gl.clearColor(0, 0, 0, 0);
         return true;
     }
-    // ?engine=2d forces the 2D canvas, to compare the two on a device.
+    // ?engine=2d or ?engine=webgl forces one, to compare the two on a device.
     const params = new URLSearchParams(location.search);
-    if (params.get('engine') === '2d' || !setupGL()) ctx = canvas.getContext('2d');
+    // WebGL is the better engine on a real GPU. Where the browser runs WebGL
+    // in software (a blocklisted GPU, some virtual machines, headless test
+    // browsers), it is far slower than the 2D canvas: creating the context
+    // alone blocked the page for over 150 ms. A worker checks which kind we
+    // have, so the check itself never blocks the page.
+    function pickEngine() {
+        return new Promise((resolve) => {
+            const forced = params.get('engine');
+            if (forced === '2d' || forced === 'webgl') return resolve(forced);
+            if (typeof OffscreenCanvas === 'undefined' || !window.Worker) return resolve('webgl');
+            let worker;
+            try {
+                worker = new Worker('/engine.js');
+            } catch {
+                return resolve('webgl');
+            }
+            let timer = 0;
+            const done = (engine) => {
+                clearTimeout(timer);
+                worker.terminate();
+                resolve(engine);
+            };
+            timer = setTimeout(() => done('webgl'), 1000);
+            worker.onmessage = (event) => done(event.data === '2d' ? '2d' : 'webgl');
+            worker.onerror = () => done('webgl');
+        });
+    }
     canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
     canvas.addEventListener('webglcontextrestored', () => {
         setupGL();
@@ -259,6 +287,7 @@
     };
 
     function draw(now) {
+        if (!gl && !ctx) return; // the engine isn't picked yet
         const t = (now - start) / 1000;
         const a = STATES[previous];
         const b = STATES[current];
@@ -297,8 +326,12 @@
         if (colours !== lastColours) {
             lastColours = colours;
             ink = mix(a.fg, b.fg, flip);
-            sea.style.setProperty('--bg', css(mix(a.bg, b.bg, m)));
-            sea.style.setProperty('--ink', css(ink));
+            // On the root, so the page behind the browser bars and the
+            // overscroll (which iOS Safari paints from the body) follow too.
+            const bg = css(mix(a.bg, b.bg, m));
+            root.style.setProperty('--bg', bg);
+            root.style.setProperty('--ink', css(ink));
+            if (themeColor) themeColor.content = bg;
         }
 
         const first = Math.max(40, H * 0.0875);
@@ -442,11 +475,17 @@
         resize();
         draw(performance.now());
     });
+    // The waves stop above the name. Measure again once the web fonts are in,
+    // in case the swap moved it.
+    if (document.fonts) document.fonts.ready.then(() => { floor = card.offsetTop; });
     reduceMotion.addEventListener('change', run);
     window.addEventListener('pageshow', run);
 
     sea.dataset.look = current;
-    resize();
-    draw(performance.now());
-    run();
+    pickEngine().then((engine) => {
+        if (engine === '2d' || !setupGL()) ctx = canvas.getContext('2d');
+        resize();
+        draw(performance.now());
+        run();
+    });
 })();
