@@ -42,6 +42,12 @@ for (const link of ['https://github.com/jmerilainen', 'https://www.linkedin.com/
     if (!html.includes(link)) fail(`index.html: missing ${link}`);
 }
 
+// Subresource Integrity hashes in index.html match the files.
+for (const [, path, integrity] of html.matchAll(/(?:src|href)="(\/[^"]+)" integrity="([^"]+)"/g)) {
+    const expected = `sha384-${createHash('sha384').update(read(path.slice(1))).digest('base64')}`;
+    if (integrity !== expected) fail(`index.html: integrity for ${path} should be ${expected}`);
+}
+
 // The middleware's list of served paths matches the files in public/.
 const walk = (dir) =>
     readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((entry) =>
@@ -52,4 +58,4 @@ for (const path of served) if (!FILES.includes(path)) fail(`middleware.js FILES 
 for (const path of FILES) if (path !== '/' && !served.has(path)) fail(`middleware.js FILES lists ${path}, which is not in public/`);
 
 if (failures) process.exit(1);
-console.log('✓ agent files are consistent');
+console.log('✓ site files are consistent');
