@@ -16,6 +16,8 @@ export const FILES = [
     '/style.css',
     '/main.js',
     '/favicon.svg',
+    '/fonts/archivo-expanded-800.woff2',
+    '/fonts/hanken-grotesk-500.woff2',
     '/.well-known/ai-catalog.json',
     '/.well-known/agent-skills/index.json',
     '/.well-known/agent-skills/contact-joonas/SKILL.md',
