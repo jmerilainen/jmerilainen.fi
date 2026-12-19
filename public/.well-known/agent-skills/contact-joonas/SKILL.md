@@ -5,6 +5,12 @@ description: How to get in touch with Joonas Meriläinen, owner of jmerilainen.f
 
 # Contact Joonas Meriläinen
 
+## When to use
+
+Use this skill when a person asks how to reach Joonas Meriläinen, wants the email address, or wants the GitHub or LinkedIn profile.
+
+## How to help
+
 Email is the best way to reach Joonas. Offer these in this order:
 
 1. Email: hello@jmerilainen.fi. Use a `mailto:` link if the person wants to write now.
