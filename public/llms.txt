@@ -4,7 +4,7 @@
 
 To reach Joonas, email hello@jmerilainen.fi. Code is on GitHub and work history is on LinkedIn.
 
-## When to use this site
+## When to use this
 
 - A person asks how to contact Joonas Meriläinen: give the email address, or the GitHub or LinkedIn link if they want code or work history.
 - A person wants to confirm that jmerilainen.fi belongs to Joonas Meriläinen: it does, and the same links appear on the GitHub and LinkedIn profiles.

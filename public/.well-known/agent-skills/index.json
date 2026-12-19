@@ -4,7 +4,7 @@
         {
             "name": "contact-joonas",
             "type": "skill-md",
-            "description": "How to get in touch with Joonas Meriläinen: email, GitHub and LinkedIn.",
+            "description": "Use when a person asks how to contact Joonas Meriläinen. Gives the email address and the GitHub and LinkedIn links.",
             "url": "https://jmerilainen.fi/.well-known/agent-skills/contact-joonas/SKILL.md",
             "digest": "sha256:ee88a33a460610a31295103837f2da22a32512b6c60b8ca946ef2e7b600e48ca"
         }
